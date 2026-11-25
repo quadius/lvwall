@@ -27,6 +27,9 @@ Open the picker from the bar button (right-click), the control-center shortcut, 
 noctalia msg panel-toggle quadius/lvwall:picker
 ```
 
+- **Search** (focused when the picker opens): filters the current tab as you type; Enter applies
+  the first match.
+- **Recent**: a strip of your last used wallpapers, videos and images alike.
 - **Live** tab: videos and GIFs from the live wallpaper folder. Click one to switch to it.
 - **Images** tab: still images, switched with the same transitions.
 - **Freeze / Play** freezes the live wallpaper on the exact frame showing (it stops decoding, so it
@@ -39,11 +42,13 @@ The live wallpaper comes back by itself after logging in.
 
 ### How the seamless switch works
 
-1. Noctalia animates to the new video's first frame, which mpv extracts at full resolution.
-2. mpvpaper starts above Noctalia's wallpaper, paused on that same frame, right as the animation
+1. When you leave a video, it freezes and mpv captures exactly what is on screen. Noctalia gets that
+   frame and, immediately after, the next wallpaper; its transition then runs from the frozen
+   frame. The frozen video is removed ~0.1 s later, once Noctalia has loaded both images. The
+   animation starts about 0.1 s after the click (instantly when coming from a still image).
+2. Noctalia animates to the new video's first frame, which mpv extracts at screen size.
+3. mpvpaper starts above Noctalia's wallpaper, paused on that same frame, right as the animation
    ends, then playback starts.
-3. When you leave a video, it freezes and Noctalia takes that exact frame underneath it (with a
-   100 ms transition nobody sees), then the video is removed.
 
 Noctalia's own wallpaper is never hidden, so its startup animation never replays.
 
@@ -86,12 +91,11 @@ applied after the current switch.
 ## Notes
 
 - **Processes:** `mpvpaper` (one instance, on all outputs), `mpv` for stills and thumbnails,
-  `socat` for mpv IPC, `noctalia msg config-set` to shorten and restore
-  `wallpaper.transition_duration` around the invisible frame swap, plus `pgrep`/`pkill` (matching
-  only lvwall's own mpvpaper), `sleep` and `head` (to warm the page cache before playback).
+  `socat` for mpv IPC, plus `pgrep`/`pkill` (matching only lvwall's own mpvpaper), `sleep`, and
+  `head` (to warm the page cache before playback). Thumbnails are made at low priority (`nice`).
 - **Files written:** saved state in the plugin data directory; first frames, thumbnails and frozen
-  frames in `$XDG_CACHE_HOME/lvwall`; mpv's socket in `$XDG_RUNTIME_DIR/lvwall`. If Noctalia stops in
-  the middle of a frame swap, the original transition duration is restored on the next start.
+  frames in `$XDG_CACHE_HOME/lvwall`; mpv's socket in `$XDG_RUNTIME_DIR/lvwall`. lvwall never
+  changes Noctalia's settings.
 - **No network access.**
 - **Compositors:** developed and tested on niri, where Noctalia's wallpaper sits in the backdrop and
   mpvpaper draws above it. On other compositors, if the video stays hidden behind Noctalia's

@@ -9,10 +9,11 @@ that blend into Noctalia's own wallpaper transitions: no black frames, no grey f
   the next transition starts.
 - **Freeze / play:** one click (bar button or keybind) freezes the wallpaper on the current frame
   and stops decoding entirely.
-- **Fast:** about 2 s from click to the new video playing, most of which is Noctalia's own 1.5 s
-  animation. It decodes with VA-API without probing CUDA, so a sleeping NVIDIA GPU is never woken.
-- **Native picker** with Live and Images tabs, a bar button, a control-center tile and IPC for
-  keybinds.
+- **Responsive:** the transition starts ~0.1 s after a click and the new video plays ~1.7 s later
+  (Noctalia's own 1.5 s animation is most of that). It decodes with VA-API without probing CUDA, so
+  a sleeping NVIDIA GPU is never woken.
+- **Native picker** with search, a recently-used strip and Live/Images tabs, plus a bar button, a
+  control-center tile and IPC for keybinds.
 - **Comes back after login,** and pauses under fullscreen windows to save power.
 
 ## Install

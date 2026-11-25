@@ -22,7 +22,10 @@
     "status_still": "Still image",
     "missing": "Missing programs: {deps}",
     "empty": "Nothing here yet. Add files to {dir}, or choose another folder.",
-    "choose_folder": "Choose folder"
+    "choose_folder": "Choose folder",
+    "recent": "Recent",
+    "search": "Search wallpapers",
+    "no_match": "No wallpapers match \"{query}\"."
   },
   "widget": {
     "live": "Playing {name}. Click to freeze, right-click to pick.",

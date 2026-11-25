@@ -48,12 +48,29 @@ local function fnv1a(s)
   return string.format("%08x", h)
 end
 
-local function cacheName(path)
+local function cacheName(path, suffix)
   local stem = M.stem(path):gsub("[^%w%-]", "_"):sub(1, 40)
-  return stem .. "-" .. fnv1a(path) .. ".jpg"
+  return stem .. "-" .. fnv1a(path) .. (suffix or "") .. ".jpg"
 end
 
-function M.posterPath(path) return M.POSTERS .. "/" .. cacheName(path) end
+-- Largest output in physical pixels. Posters are made at this size: Noctalia
+-- loads a screen-sized JPEG about twice as fast as a 4K one.
+function M.screenSize()
+  local w, h = 0, 0
+  for _, o in ipairs(noctalia.outputs()) do
+    local scale = tonumber(o.scale) or 1
+    local ow = tonumber(o.pixelWidth) or math.floor((tonumber(o.width) or 0) * scale + 0.5)
+    local oh = tonumber(o.pixelHeight) or math.floor((tonumber(o.height) or 0) * scale + 0.5)
+    if ow * oh > w * h then w, h = ow, oh end
+  end
+  if w <= 0 or h <= 0 then return 1920, 1080 end
+  return w, h
+end
+
+function M.posterPath(path)
+  local w, h = M.screenSize()
+  return M.POSTERS .. "/" .. cacheName(path, "-" .. w .. "x" .. h)
+end
 function M.thumbPath(path) return M.THUMBS .. "/" .. cacheName(path) end
 
 -- One frame through mpv's image output. `extra` is extra mpv options.
@@ -70,14 +87,17 @@ local function mpvFrameCmd(src, dest, extra)
     "; rm -rf " .. tmp
 end
 
--- First frame at full resolution.
+-- First frame, scaled and cropped to the screen exactly like mpvpaper's
+-- panscan=1.0 shows it.
 function M.posterCmd(src, dest)
-  return mpvFrameCmd(src, dest, "--start=0")
+  local w, h = M.screenSize()
+  return mpvFrameCmd(src, dest, "--start=0 " .. M.shellQuote(string.format(
+    "--vf=lavfi=[scale=%d:%d:force_original_aspect_ratio=increase:flags=bicubic,crop=%d:%d]", w, h, w, h)))
 end
 
 -- Picker thumbnail, scaled from an existing poster or still image.
 function M.thumbCmd(src, dest)
-  return mpvFrameCmd(src, dest, "--vf=scale=480:-2")
+  return mpvFrameCmd(src, dest, "--vf=scale=384:-2")
 end
 
 local function expandDir(dir)

@@ -2,40 +2,47 @@
 -- lvwall — headless service. The single owner of the mpvpaper process and of the
 -- wallpaper state.
 --
--- How a switch stays seamless:
+-- How a switch stays seamless (and starts animating right away):
 --   * Noctalia's own wallpaper surface is never hidden (re-showing it replays its
 --     startup animation from grey). mpvpaper draws above it instead.
---   * Entering a video: Noctalia animates to the video's first frame (a poster
---     made by mpv), mpvpaper starts paused on that same frame right as the
---     animation ends, then playback starts.
---   * Leaving a video: mpv freezes, its exact frame is captured and given to
---     Noctalia with a 100 ms transition (invisible, it is underneath the frozen
---     video), then the next transition starts and the video is removed.
+--   * Leaving a video: mpv freezes and captures the exact frame on screen. That
+--     frame goes to Noctalia, immediately followed by the next wallpaper. A new
+--     Noctalia transition starts from the previous *target*, so the animation
+--     runs from the exact frozen frame. The frozen video is removed ~0.1 s later,
+--     once Noctalia has loaded both images, revealing the running animation.
+--   * Entering a video: Noctalia animates to the video's first frame (a
+--     screen-sized poster made by mpv); mpvpaper starts paused on that same
+--     frame right as the animation ends, then plays.
 --
 -- Commands arrive from the panel/widget (state "command") and over IPC:
---   noctalia msg plugin quadius/lvwall:service all <set|toggle|freeze|play|restore> [path]
+--   noctalia msg plugin quadius/lvwall:service all <set|toggle|freeze|play|restore|pick> [path]
 
 local C = require("./common.luau")
 
-noctalia.setUpdateInterval(1000)
+noctalia.setUpdateInterval(2000)
 
 -- ── Paths & persistent state ─────────────────────────────────────────────────
 
 local DATA_DIR = noctalia.pluginDataDir() or (C.HOME .. "/.local/state/lvwall")
 local STATE_FILE = DATA_DIR .. "/state.json"
-local PENDING_FILE = DATA_DIR .. "/pending_transition_ms"
 local SOCK = C.SOCK
 -- Matches only our mpvpaper (anchored, so the shell running pkill never matches itself).
 local PROC_PATTERN = "^mpvpaper .*input-ipc-server=" .. SOCK
 
-local st = { mode = "still", video = nil, image = nil }
+local RECENT_MAX = 12
+-- How long the frozen video stays on top after Noctalia is handed the new
+-- images: covers loading two screen-sized JPEGs (~25 ms each) plus a frame.
+local HANDOFF_MS = 110
+local READY_DEADLINE_MS = 6000
+local JOB_TIMEOUT_MS = 30000
+
+local st = { mode = "still", video = nil, image = nil, recent = {} }
 
 local available = false
 local missing = {}
 local busy = false
-local queued = nil        -- { action=, path= } waiting for the current job
+local queued = nil -- { action=, path= } waiting for the current job
 local jobStartedAt = 0
-local JOB_TIMEOUT_MS = 30000
 
 local function ms(t0) return math.floor(noctalia.nowMs() - t0) end
 
@@ -54,10 +61,14 @@ local function loadState()
   local content = noctalia.readFile(STATE_FILE)
   if type(content) ~= "string" or content == "" then return end
   local decoded = noctalia.json.decode(content)
-  if type(decoded) == "table" then
-    st.mode = decoded.mode == "live" and "live" or "still"
-    st.video = type(decoded.video) == "string" and decoded.video or nil
-    st.image = type(decoded.image) == "string" and decoded.image or nil
+  if type(decoded) ~= "table" then return end
+  st.mode = decoded.mode == "live" and "live" or "still"
+  st.video = type(decoded.video) == "string" and decoded.video or nil
+  st.image = type(decoded.image) == "string" and decoded.image or nil
+  if type(decoded.recent) == "table" then
+    for _, p in ipairs(decoded.recent) do
+      if type(p) == "string" then table.insert(st.recent, p) end
+    end
   end
 end
 
@@ -65,9 +76,18 @@ local function publish()
   noctalia.state.set("mode", st.mode)
   noctalia.state.set("video", st.video or "")
   noctalia.state.set("image", st.image or "")
+  noctalia.state.set("recent", st.recent)
   noctalia.state.set("busy", busy)
   noctalia.state.set("available", available)
   noctalia.state.set("missing", table.concat(missing, ", "))
+end
+
+local function remember(path)
+  local list = { path }
+  for _, p in ipairs(st.recent) do
+    if p ~= path and #list < RECENT_MAX then table.insert(list, p) end
+  end
+  st.recent = list
 end
 
 -- ── Async helpers ────────────────────────────────────────────────────────────
@@ -81,50 +101,40 @@ local function run(cmd, cb, timeoutMs)
   end, timeoutMs or 10000)
 end
 
-local function after(ms, fn)
-  if ms <= 0 then fn() return end
-  run({ "sleep", string.format("%.3f", ms / 1000) }, function() fn() end, ms + 5000)
+local function after(delayMs, fn)
+  if delayMs <= 0 then fn() return end
+  run({ "sleep", string.format("%.3f", delayMs / 1000) }, function() fn() end, delayMs + 5000)
 end
 
--- Calls `done` once every one of `n` branches has reported.
-local function join(n, done)
-  return function()
-    n -= 1
-    if n == 0 then done() end
+-- Send one or more mpv IPC commands (each a JSON-able array) in one round trip.
+local function mpvCmd(commands, cb)
+  local quoted = {}
+  for _, c in ipairs(commands) do
+    table.insert(quoted, q(noctalia.json.encode({ command = c }) or "{}"))
   end
-end
-
-local function mpvCmd(args, cb)
-  local payload = noctalia.json.encode({ command = args }) or "{}"
-  run("printf '%s\\n' " .. q(payload) .. " | socat -t 1 - UNIX-CONNECT:" .. q(SOCK) .. " 2>/dev/null",
+  -- printf repeats its format for every argument: one JSON command per line.
+  run("printf '%s\\n' " .. table.concat(quoted, " ") ..
+    " | socat -t 1 - UNIX-CONNECT:" .. q(SOCK) .. " 2>/dev/null",
     function(result) if cb then cb(result) end end, 4000)
 end
 
--- ── Noctalia's transition length ─────────────────────────────────────────────
--- The instant swap shortens it to 100 ms for a moment. The real value is kept in
--- PENDING_FILE meanwhile, so a crash mid-swap can be repaired on the next boot.
+local function mpvGet(prop, cb)
+  mpvCmd({ { "get_property", prop } }, function(r)
+    local reply = noctalia.json.decode((r.stdout or ""):match("[^\n]+") or "")
+    cb(type(reply) == "table" and reply.error == "success" and reply.data or nil)
+  end)
+end
 
-local function configuredTransitionMs()
-  local pending = noctalia.readFile(PENDING_FILE)
-  local fromPending = tonumber(pending)
-  if fromPending then return fromPending end
+-- Noctalia's transition length, used to time the video launch.
+local function transitionMs()
   local v = tonumber(noctalia.getSetting("wallpaper.transition_duration"))
   if not v or v < 0 then v = 1500 end
   return math.floor(v)
 end
 
-local function setTransitionMs(ms, cb)
-  run({ "noctalia", "msg", "config-set", "wallpaper.transition_duration", tostring(math.floor(ms)) },
-    function() if cb then cb() end end, 5000)
-end
-
-local function restoreTransition(cb)
-  local pending = tonumber((noctalia.readFile(PENDING_FILE)))
-  if not pending then if cb then cb() end return end
-  setTransitionMs(pending, function()
-    noctalia.removeFile(PENDING_FILE)
-    if cb then cb() end
-  end)
+-- mpvpaper needs ~0.3 s from launch until it is on screen.
+local function launchLeadMs()
+  return tonumber(noctalia.getConfig("launch_lead_ms")) or 300
 end
 
 -- ── mpvpaper process ─────────────────────────────────────────────────────────
@@ -146,7 +156,8 @@ local function killVideo(cb)
 end
 
 local function mpvOptions()
-  local opts = { "loop-file=inf", "panscan=1.0", "keep-open=yes", "pause=yes", "input-ipc-server=" .. SOCK }
+  local opts = { "loop-file=inf", "panscan=1.0", "keep-open=yes", "pause=yes", "input-ipc-server=" .. SOCK,
+    "screenshot-jpeg-quality=90" }
   if noctalia.getConfig("mute") ~= false then table.insert(opts, "no-audio") end
   local hw = noctalia.getConfig("hwdec") or "vaapi"
   if hw == "vaapi" then
@@ -182,15 +193,6 @@ end
 
 -- Start the video paused on its first frame (identical to the poster Noctalia is
 -- showing), wait until it is on screen, then let it play.
-local READY_DEADLINE_MS = 6000
-
-local function mpvGet(prop, cb)
-  mpvCmd({ "get_property", prop }, function(r)
-    local reply = noctalia.json.decode((r.stdout or ""):match("[^\n]+") or "")
-    cb(type(reply) == "table" and reply.error == "success" and reply.data or nil)
-  end)
-end
-
 local function startVideo(src, cb)
   local t0 = noctalia.nowMs()
   noctalia.mkdirAll(C.RUN)
@@ -201,19 +203,20 @@ local function startVideo(src, cb)
     if noctalia.getConfig("stacking") == "hide" then
       for _, o in ipairs(noctalia.outputs()) do noctalia.setWallpaperEnabled(o.name, false) end
     end
-    mpvCmd({ "set_property", "pause", false }, function()
+    mpvCmd({ { "set_property", "pause", false } }, function()
       debug("video on screen after " .. ms(t0) .. " ms")
       cb(true)
     end)
   end
 
-  local function poll()
-    mpvGet("vo-configured", function(ready)
-      if ready == true then play() return end
-      if noctalia.nowMs() - t0 < READY_DEADLINE_MS then
-        after(25, poll)
-        return
-      end
+  -- One shell process polls mpv until its video output is configured.
+  local probe = q('{"command":["get_property","vo-configured"]}')
+  local tries = math.floor(READY_DEADLINE_MS / 25)
+  run("i=0; while [ $i -lt " .. tries .. " ]; do " ..
+    "[ -S " .. q(SOCK) .. " ] && printf '%s\\n' " .. probe .. " | socat -t 1 - UNIX-CONNECT:" .. q(SOCK) ..
+    " 2>/dev/null | grep -q '\"data\":true' && exit 0; i=$((i+1)); sleep 0.02; done; exit 1",
+    function(r)
+      if r.exitCode == 0 then play() return end
       -- Not confirmed in time. If mpvpaper is alive, let it play anyway rather
       -- than leave it stuck paused; otherwise it failed to start.
       videoRunning(function(running)
@@ -228,9 +231,7 @@ local function startVideo(src, cb)
           end)
         end
       end)
-    end)
-  end
-  after(150, poll)
+    end, READY_DEADLINE_MS + 4000)
 end
 
 -- ── Stills ───────────────────────────────────────────────────────────────────
@@ -253,40 +254,31 @@ local function cleanupStills(keep)
   end
 end
 
--- Freeze the running video and give Noctalia (underneath) its exact frame.
--- Nothing changes on screen; the frozen video stays on top until killVideo.
--- cb(framePath | nil)
-local function freezeAndSwap(cb)
-  videoRunning(function(running)
+-- Freeze the running video, capture exactly what is on screen and give it to
+-- Noctalia (underneath). The frozen video stays on top; the caller sets the
+-- next wallpaper right away and then calls handOff(). cb(frame | nil)
+local function freezeAndCapture(cb)
+  -- Our socket exists exactly while our mpvpaper runs (killVideo removes it),
+  -- which is cheaper to check than spawning pgrep on the hot path.
+  local function withVideo(fn)
+    if noctalia.fileExists(SOCK) then fn(true) else fn(false) end
+  end
+  withVideo(function(running)
     if not running then cb(nil) return end
     noctalia.mkdirAll(C.STILLS)
-    local frame = C.STILLS .. "/frame-" .. tostring(noctalia.nowMs()) .. ".jpg"
-    local original = configuredTransitionMs()
-    noctalia.writeFile(PENDING_FILE, tostring(original))
-
-    local tf = noctalia.nowMs()
-    local ready = join(2, function()
-      debug("freeze: captured+shortened in " .. ms(tf) .. " ms")
-      if not noctalia.fileExists(frame) then
-        restoreTransition(function() cb(nil) end)
-        return
-      end
+    local frame = C.STILLS .. "/frame-" .. tostring(math.floor(noctalia.nowMs())) .. ".jpg"
+    -- "window" = the frame as displayed: already scaled and cropped to the screen.
+    mpvCmd({ { "set_property", "pause", true }, { "screenshot-to-file", frame, "window" } }, function()
+      if not noctalia.fileExists(frame) then cb(nil) return end
       noctalia.setWallpaper(frame)
-      after(130, function()
-        debug("freeze: slept, " .. ms(tf) .. " ms")
-        restoreTransition(function()
-          debug("freeze: restored duration, " .. ms(tf) .. " ms")
-          cleanupStills(frame)
-          cb(frame)
-        end)
-      end)
+      cb(frame)
     end)
-
-    mpvCmd({ "set_property", "pause", true }, function()
-      mpvCmd({ "screenshot-to-file", frame, "video" }, ready)
-    end)
-    setTransitionMs(100, ready)
   end)
+end
+
+-- Remove the frozen video once Noctalia has the new images loaded.
+local function handOff(cb)
+  after(HANDOFF_MS, function() killVideo(cb) end)
 end
 
 -- Warm the page cache so a cold file does not stall mpv's first frame.
@@ -294,13 +286,11 @@ local function prefetch(src)
   noctalia.runAsync("head -c 100000000 " .. q(src) .. " >/dev/null 2>&1")
 end
 
--- How long before Noctalia's animation ends to launch mpvpaper (~0.3 s to map).
-local function launchLeadMs()
-  local v = tonumber(noctalia.getConfig("launch_lead_ms"))
-  return v or 300
-end
-
 -- ── Actions (each calls done() exactly once) ─────────────────────────────────
+
+local function notFound(path)
+  noctalia.notifyError(noctalia.tr("notify.title"), noctalia.tr("notify.not_found", { file = C.basename(path) }))
+end
 
 local function applyLive(src, done)
   if not available then
@@ -308,24 +298,23 @@ local function applyLive(src, done)
     done()
     return
   end
-  if not noctalia.fileExists(src) then
-    noctalia.notifyError(noctalia.tr("notify.title"), noctalia.tr("notify.not_found", { file = C.basename(src) }))
-    done()
-    return
-  end
+  if not noctalia.fileExists(src) then notFound(src) done() return end
   local t0 = noctalia.nowMs()
   prefetch(src)
-  freezeAndSwap(function(_frame)
-    ensurePoster(src, function(poster)
-      local transition = configuredTransitionMs()
+  -- Poster first (normally cached by the picker), so nothing waits after the freeze.
+  ensurePoster(src, function(poster)
+    freezeAndCapture(function(frame)
       if poster then noctalia.setWallpaper(poster) end
-      debug("transition started after " .. ms(t0) .. " ms")
-      killVideo(function()
+      local tTransition = noctalia.nowMs()
+      debug("transition started after " .. ms(t0) .. " ms" .. (frame and " (from frozen frame)" or ""))
+      local function launch()
         st.mode = "live"
         st.video = src
+        remember(src)
+        cleanupStills(frame)
         persist()
         publish()
-        local wait = poster and math.max(0, transition - launchLeadMs()) or 0
+        local wait = poster and (transitionMs() - launchLeadMs() - ms(tTransition)) or 0
         after(wait, function()
           startVideo(src, function(ok)
             if not ok then
@@ -337,41 +326,47 @@ local function applyLive(src, done)
             done()
           end)
         end)
-      end)
+      end
+      if frame then handOff(launch) else killVideo(launch) end
     end)
   end)
 end
 
 local function applyImage(src, done)
-  if not noctalia.fileExists(src) then
-    noctalia.notifyError(noctalia.tr("notify.title"), noctalia.tr("notify.not_found", { file = C.basename(src) }))
-    done()
-    return
-  end
-  freezeAndSwap(function(_frame)
+  if not noctalia.fileExists(src) then notFound(src) done() return end
+  local t0 = noctalia.nowMs()
+  freezeAndCapture(function(frame)
     noctalia.setWallpaper(src)
-    killVideo(function()
+    debug("transition started after " .. ms(t0) .. " ms")
+    local function finish()
       st.mode = "still"
       st.image = src
+      remember(src)
+      cleanupStills(nil)
       persist()
       done()
-    end)
+    end
+    if frame then handOff(finish) else killVideo(finish) end
   end)
 end
 
 -- Freeze on the exact frame showing and hand it to Noctalia.
 local function freeze(done)
-  freezeAndSwap(function(frame)
-    killVideo(function()
+  local t0 = noctalia.nowMs()
+  freezeAndCapture(function(frame)
+    local function finish()
       st.mode = "still"
       if frame then
         st.image = frame
       elseif st.video then
         st.image = C.posterPath(st.video)
       end
+      cleanupStills(frame)
       persist()
+      debug("frozen in " .. ms(t0) .. " ms")
       done()
-    end)
+    end
+    if frame then handOff(finish) else killVideo(finish) end
   end)
 end
 
@@ -387,31 +382,28 @@ end
 -- Login / Noctalia start: Noctalia restores the poster with its own startup
 -- animation; slide the video in once that has played.
 local function restore(done)
-  if st.mode ~= "live" or not st.video then done() return end
-  if not available then done() return end
+  if st.mode ~= "live" or not st.video or not available then done() return end
   if not noctalia.fileExists(st.video) then
     st.mode = "still"
     persist()
-    noctalia.notify(noctalia.tr("notify.title"), noctalia.tr("notify.not_found", { file = C.basename(st.video) }))
+    notFound(st.video)
     done()
     return
   end
   local src = st.video
   -- Plugin reload/update: the video kept running; adopt it instead of restarting.
-  mpvCmd({ "get_property", "path" }, function(r)
-    local reply = noctalia.json.decode((r.stdout or ""):match("[^\n]+") or "")
-    if type(reply) == "table" and reply.data == src then
+  mpvGet("path", function(path)
+    if path == src then
       debug("adopted the running video")
-      mpvCmd({ "set_property", "pause", false }, function() done() end)
+      mpvCmd({ { "set_property", "pause", false } }, function() done() end)
       return
     end
     killVideo(function()
       ensurePoster(src, function(poster)
-        local current = nil
         local outputs = noctalia.outputs()
-        if outputs[1] then current = noctalia.wallpaperPath(outputs[1].name) end
+        local current = outputs[1] and noctalia.wallpaperPath(outputs[1].name) or nil
         if poster and current ~= poster then noctalia.setWallpaper(poster) end
-        after(math.max(0, configuredTransitionMs() - launchLeadMs() + 200), function()
+        after(math.max(0, transitionMs() - launchLeadMs() + 200), function()
           startVideo(src, function(_ok) done() end)
         end)
       end)
@@ -462,7 +454,7 @@ startJob = function(job)
   busy = true
   jobStartedAt = noctalia.nowMs()
   local token = jobStartedAt
-  publish()
+  noctalia.state.set("busy", true)
   action(job, function()
     if busy and jobStartedAt == token then finishJob() end
   end)
@@ -481,7 +473,6 @@ end
 function update()
   if busy and noctalia.nowMs() - jobStartedAt > JOB_TIMEOUT_MS then
     noctalia.log("lvwall: job timed out, recovering")
-    restoreTransition()
     finishJob()
   end
 end
@@ -529,8 +520,8 @@ end
 local lastPlayback = ""
 
 function onConfigChanged()
-  publish()
-  -- Only playback options need a relaunch (not e.g. the picker folders).
+  -- Only playback options need a relaunch (not the picker folders, nor host
+  -- settings such as the transition length).
   local sig = playbackSignature()
   if sig == lastPlayback then return end
   lastPlayback = sig
@@ -539,13 +530,7 @@ end
 
 function onExit(_signal, reason)
   if reason == "reload" then return end
-  -- Leave Noctalia's own still (the video's first frame) and the user's
-  -- transition length behind; detached so it survives our teardown.
-  local pending = tonumber((noctalia.readFile(PENDING_FILE)))
-  if pending then
-    noctalia.runAsync({ "noctalia", "msg", "config-set", "wallpaper.transition_duration", tostring(pending) })
-    noctalia.removeFile(PENDING_FILE)
-  end
+  -- Noctalia keeps showing the video's first frame underneath.
   noctalia.runAsync({ "pkill", "-9", "-f", "--", PROC_PATTERN })
 end
 
@@ -566,7 +551,5 @@ if not available then
 end
 
 publish()
--- Repair a swap interrupted by a crash, then bring the live wallpaper back.
-restoreTransition(function()
-  enqueue("restore", nil)
-end)
+
+enqueue("restore", nil)
