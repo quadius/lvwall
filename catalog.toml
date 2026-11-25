@@ -1,0 +1,10 @@
+[[plugin]]
+id = "quadius/lvwall"
+name = "lvwall"
+version = "1.0.0"
+author = "quadius"
+license = "MIT"
+icon = "movie"
+description = "Seamless live wallpapers: video and GIF wallpapers that blend into Noctalia's own transitions."
+plugin_api = 43
+tags = ["wallpaper", "video", "panel", "service", "bar"]

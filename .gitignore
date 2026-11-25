@@ -1,0 +1,5 @@
+# editor / OS junk
+.DS_Store
+*.swp
+.vscode/
+.idea/

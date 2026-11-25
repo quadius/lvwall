@@ -1,0 +1,130 @@
+# lvwall — seamless live (video/GIF) wallpapers for Noctalia.
+#
+# Noctalia keeps drawing its own wallpaper; mpvpaper plays the video above it.
+# Switches use Noctalia's own transition into the video's first frame, and the
+# video starts on that exact frame, so there is never a cut, black frame or
+# grey flash. Freezing hands the exact current frame back to Noctalia.
+
+id = "quadius/lvwall"
+name = "lvwall"
+version = "1.0.0"
+plugin_api = 43
+author = "quadius"
+license = "MIT"
+dependencies = ["mpvpaper", "mpv", "socat"]
+tags = ["wallpaper", "video", "panel", "service", "bar"]
+icon = "movie"
+description = "Seamless live wallpapers: video and GIF wallpapers that blend into Noctalia's own transitions."
+
+[[setting]]
+key = "video_directory"
+type = "folder"
+label_key = "settings.video_directory.label"
+description_key = "settings.video_directory.description"
+default = ""
+
+[[setting]]
+key = "image_directory"
+type = "folder"
+label_key = "settings.image_directory.label"
+description_key = "settings.image_directory.description"
+default = ""
+
+[[setting]]
+key = "auto_pause"
+type = "select"
+label_key = "settings.auto_pause.label"
+description_key = "settings.auto_pause.description"
+default = "full"
+options = [
+  { value = "off", label_key = "settings.auto_pause.options.off" },
+  { value = "full", label_key = "settings.auto_pause.options.full" },
+  { value = "max", label_key = "settings.auto_pause.options.max" },
+]
+
+[[setting]]
+key = "mute"
+type = "bool"
+label_key = "settings.mute.label"
+default = true
+
+[[setting]]
+key = "hwdec"
+type = "select"
+label_key = "settings.hwdec.label"
+description_key = "settings.hwdec.description"
+default = "vaapi"
+options = [
+  { value = "vaapi", label_key = "settings.hwdec.options.vaapi" },
+  { value = "auto", label_key = "settings.hwdec.options.auto" },
+  { value = "software", label_key = "settings.hwdec.options.software" },
+]
+
+[[setting]]
+key = "stacking"
+type = "select"
+label_key = "settings.stacking.label"
+description_key = "settings.stacking.description"
+default = "above"
+advanced = true
+options = [
+  { value = "above", label_key = "settings.stacking.options.above" },
+  { value = "hide", label_key = "settings.stacking.options.hide" },
+]
+
+[[setting]]
+key = "mpv_options"
+type = "string"
+label_key = "settings.mpv_options.label"
+description_key = "settings.mpv_options.description"
+default = ""
+advanced = true
+
+[[setting]]
+key = "launch_lead_ms"
+type = "int"
+label_key = "settings.launch_lead_ms.label"
+description_key = "settings.launch_lead_ms.description"
+default = 300
+min = 0
+max = 1500
+step = 10
+advanced = true
+
+[[setting]]
+key = "debug"
+type = "bool"
+label_key = "settings.debug.label"
+description_key = "settings.debug.description"
+default = false
+advanced = true
+
+# Owns mpvpaper, the transitions and the saved state; restores at login.
+[[service]]
+id = "service"
+entry = "service.luau"
+
+# Picker: Live | Images tabs.
+[[panel]]
+id = "picker"
+entry = "panel.luau"
+width = 920
+height = 760
+placement = "attached"
+position = "auto"
+
+# Bar button: click = play/freeze, right-click = picker.
+[[widget]]
+id = "toggle"
+entry = "widget.luau"
+
+  [[widget.setting]]
+  key = "glyph"
+  type = "glyph"
+  label_key = "settings.glyph.label"
+  default = "movie"
+
+# Control-center tile that opens the picker.
+[[shortcut]]
+id = "open"
+entry = "shortcut.luau"

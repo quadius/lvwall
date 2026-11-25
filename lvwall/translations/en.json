@@ -1,0 +1,87 @@
+{
+  "notify": {
+    "title": "Live wallpaper",
+    "missing": "Missing programs: {deps}. Install them to use live wallpapers.",
+    "broken_libs": "mpv/mpvpaper can't start: missing system libraries. Run a full system update.",
+    "start_failed": "Could not start {file}.",
+    "not_found": "File not found: {file}",
+    "unsupported": "Not a supported wallpaper: {file}",
+    "no_video": "No live wallpaper chosen yet. Open the picker to choose one."
+  },
+  "panel": {
+    "title": "Wallpapers",
+    "tab_live": "Live",
+    "tab_images": "Images",
+    "play": "Play",
+    "freeze": "Freeze",
+    "toggle_tooltip": "Freeze on the current frame, or play the live wallpaper again",
+    "settings": "Settings",
+    "switching": "Switching…",
+    "status_live": "Playing {name}",
+    "status_frozen": "Frozen on {name}",
+    "status_still": "Still image",
+    "missing": "Missing programs: {deps}",
+    "empty": "Nothing here yet. Add files to {dir}, or choose another folder.",
+    "choose_folder": "Choose folder"
+  },
+  "widget": {
+    "live": "Playing {name}. Click to freeze, right-click to pick.",
+    "frozen": "Frozen on {name}. Click to play, right-click to pick.",
+    "still": "Still image. Right-click to pick a wallpaper.",
+    "missing": "Live wallpapers need: {deps}"
+  },
+  "settings": {
+    "video_directory": {
+      "label": "Live wallpaper folder",
+      "description": "Videos and GIFs shown in the Live tab. Defaults to ~/Videos/Wallpapers, or ~/Videos."
+    },
+    "image_directory": {
+      "label": "Image folder",
+      "description": "Images shown in the Images tab. Defaults to Noctalia's wallpaper folder."
+    },
+    "auto_pause": {
+      "label": "Pause when covered",
+      "description": "Pause the video while a window covers the whole screen, to save power.",
+      "options": {
+        "off": "Never",
+        "full": "Fullscreen windows",
+        "max": "Fullscreen or maximized windows"
+      }
+    },
+    "mute": {
+      "label": "Mute audio"
+    },
+    "hwdec": {
+      "label": "Video decoding",
+      "description": "VA-API skips the CUDA probe, which wakes a sleeping NVIDIA GPU and delays startup by seconds.",
+      "options": {
+        "vaapi": "VA-API (recommended)",
+        "auto": "Automatic",
+        "software": "Software (CPU)"
+      }
+    },
+    "stacking": {
+      "label": "Stacking",
+      "description": "Use 'Hide Noctalia's wallpaper' only if the video ends up behind Noctalia's wallpaper on your compositor.",
+      "options": {
+        "above": "Video above Noctalia's wallpaper (seamless)",
+        "hide": "Hide Noctalia's wallpaper while playing"
+      }
+    },
+    "mpv_options": {
+      "label": "Extra mpv options",
+      "description": "Space-separated mpv options, e.g. video-zoom=0.1"
+    },
+    "launch_lead_ms": {
+      "label": "Video launch lead (ms)",
+      "description": "How long before Noctalia's transition ends the video is started. Raise it if there is a pause after the transition."
+    },
+    "debug": {
+      "label": "Debug timing log",
+      "description": "Write switch timings to Noctalia's log."
+    },
+    "glyph": {
+      "label": "Icon"
+    }
+  }
+}

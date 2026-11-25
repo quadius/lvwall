@@ -1,0 +1,64 @@
+# lvwall
+
+Seamless live wallpapers for [Noctalia](https://github.com/noctalia-dev). Video and GIF wallpapers
+that blend into Noctalia's own wallpaper transitions: no black frames, no grey flashes, no jumps.
+
+- **Seamless in:** Noctalia animates to the video's first frame, and the video starts paused on that
+  exact frame as the animation ends.
+- **Seamless out:** switching away freezes the video and hands its exact frame to Noctalia before
+  the next transition starts.
+- **Freeze / play:** one click (bar button or keybind) freezes the wallpaper on the current frame
+  and stops decoding entirely.
+- **Fast:** about 2 s from click to the new video playing, most of which is Noctalia's own 1.5 s
+  animation. It decodes with VA-API without probing CUDA, so a sleeping NVIDIA GPU is never woken.
+- **Native picker** with Live and Images tabs, a bar button, a control-center tile and IPC for
+  keybinds.
+- **Comes back after login,** and pauses under fullscreen windows to save power.
+
+## Install
+
+**From the Noctalia plugin store** (once accepted): Settings → Plugins → search for **lvwall**.
+
+**From this repository:**
+
+```sh
+noctalia msg plugins source add lvwall git https://github.com/quadius/lvwall
+noctalia msg plugins enable quadius/lvwall
+```
+
+Requirements: `mpvpaper`, `mpv` and `socat` on `PATH`.
+
+## Use
+
+```sh
+noctalia msg panel-toggle quadius/lvwall:picker              # open the picker
+noctalia msg plugin quadius/lvwall:service all toggle        # freeze <-> play
+noctalia msg plugin quadius/lvwall:service all set ~/Videos/Wallpapers/rain.mp4
+```
+
+niri keybinds:
+
+```kdl
+Mod+W       { spawn "noctalia" "msg" "panel-toggle" "quadius/lvwall:picker"; }
+Mod+Shift+W { spawn "noctalia" "msg" "plugin" "quadius/lvwall:service" "all" "toggle"; }
+```
+
+See [`lvwall/README.md`](lvwall/README.md) for all settings, IPC events and how it works.
+
+## Development
+
+The plugin lives in [`lvwall/`](lvwall). For live development, add your checkout as a path source;
+Noctalia hot-reloads the service when files change:
+
+```sh
+noctalia msg plugins source add lvwall-dev path "$PWD"
+noctalia msg plugins enable quadius/lvwall
+```
+
+`scripts/validate.sh` runs the same manifest validator as the community store's CI.
+
+Tested on niri with Noctalia 5.6.
+
+## License
+
+[MIT](LICENSE)
