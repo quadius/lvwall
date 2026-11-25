@@ -8,7 +8,7 @@ local CACHE = (noctalia.getenv("XDG_CACHE_HOME") or (HOME .. "/.cache")) .. "/lv
 local RUNTIME = noctalia.getenv("XDG_RUNTIME_DIR") or ("/tmp/lvwall-" .. (noctalia.getenv("USER") or "user"))
 
 M.HOME = HOME
-M.POSTERS = CACHE .. "/posters" -- full-resolution first frames (Noctalia animates to these)
+M.POSTERS = CACHE .. "/posters" -- screen-sized first frames (Noctalia animates to these)
 M.THUMBS = CACHE .. "/thumbs"   -- small previews for the picker
 M.STILLS = CACHE .. "/stills"   -- exact frames captured when a video is frozen
 M.RUN = RUNTIME .. "/lvwall"
@@ -125,7 +125,17 @@ function M.imageDirectory()
   return HOME .. "/Pictures/Wallpapers"
 end
 
--- Files in `dir` accepted by `accept(path)`, sorted by name.
+-- Lowercase name with digit runs zero-padded, so "2.jpg" sorts before "10.jpg".
+local function naturalKey(name)
+  return (name:lower():gsub("%d+", function(d) return string.rep("0", math.max(0, 12 - #d)) .. d end))
+end
+
+-- Search key: lowercase stem with -, _ and . read as spaces.
+function M.searchKey(name)
+  return (M.stem(name):lower():gsub("[%-%_%.]+", " "))
+end
+
+-- Files in `dir` accepted by `accept(path)`, in natural name order.
 function M.listMedia(dir, accept)
   local out = {}
   local names = noctalia.listDir(dir)
@@ -133,10 +143,10 @@ function M.listMedia(dir, accept)
   for _, name in ipairs(names) do
     local path = dir .. "/" .. name
     if string.sub(name, 1, 1) ~= "." and accept(path) then
-      table.insert(out, { path = path, name = name })
+      table.insert(out, { path = path, name = name, sort = naturalKey(name), key = M.searchKey(name) })
     end
   end
-  table.sort(out, function(a, b) return a.name:lower() < b.name:lower() end)
+  table.sort(out, function(a, b) return a.sort < b.sort end)
   return out
 end
 

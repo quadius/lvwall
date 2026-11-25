@@ -21,7 +21,8 @@ local items = {}          -- `all` filtered by the search query
 local query = ""
 local page = 1
 local closeButton = true
-local nonce = 0
+local counter = 0
+local pendingPath = nil   -- clicked tile, highlighted until the service finishes
 local isOpen = false
 local focusSearch = false -- focus the search box on the first render after opening
 
@@ -53,8 +54,9 @@ function onFrameTick(_deltaMs)
 end
 
 local function sendCommand(action, path)
-  nonce += 1
-  noctalia.state.set("command", { action = action, path = path, nonce = nonce })
+  counter += 1
+  -- Time-based nonce: unique across panel/widget instances and reloads.
+  noctalia.state.set("command", { action = action, path = path, nonce = tostring(noctalia.nowMs()) .. ":p" .. counter })
 end
 
 -- ── Thumbnails ───────────────────────────────────────────────────────────────
@@ -140,7 +142,7 @@ local function applyFilter()
     items = all
   else
     items = {}
-    local needle = query:lower()
+    local needle = query:lower():gsub("[%-%_%.]+", " ")
     for _, item in ipairs(all) do
       if string.find(item.key, needle, 1, true) then table.insert(items, item) end
     end
@@ -152,7 +154,6 @@ end
 
 local function load()
   all = C.listMedia(directory(), tab == "live" and C.isVideo or C.isImage)
-  for _, item in ipairs(all) do item.key = C.stem(item.name):lower() end
   applyFilter()
   if query == "" then
     -- Open on the page holding the current wallpaper.
@@ -171,6 +172,7 @@ end
 local function totalPages() return math.max(1, math.ceil(#items / PAGE_SIZE)) end
 
 local function isCurrent(path)
+  if pendingPath then return pendingPath == path, true end
   local mode = noctalia.state.get("mode")
   if C.isVideo(path) then
     return noctalia.state.get("video") == path, mode == "live"
@@ -195,18 +197,23 @@ end
 local function tile(path, name, w, h, keyPrefix)
   local current, active = isCurrent(path)
   local border = current and (active and "primary" or "secondary") or "outline_variant"
-  local onClick = function() sendCommand("set", path) end
+  local onClick = function()
+    pendingPath = path
+    sendCommand("set", path)
+    render()
+  end
   local thumb = thumbs[path]
-  local props = { width = w, height = h, radius = TILE_RADIUS, border = border,
-    borderWidth = current and 3 or 1, onClick = onClick, tooltip = name }
   local preview
   if thumb then
-    props.path = thumb
-    props.fit = "cover"
-    preview = ui.image(props)
+    preview = ui.image({ width = w, height = h, radius = TILE_RADIUS, border = border,
+      borderWidth = current and 3 or 1, onClick = onClick, tooltip = name, path = thumb, fit = "cover" })
   else
-    props.fill = "surface_container"
-    preview = ui.box(props)
+    -- Placeholder while the thumbnail is being made.
+    preview = ui.column({ width = w, height = h, radius = TILE_RADIUS, border = border,
+      borderWidth = current and 3 or 1, onClick = onClick, tooltip = name, fill = "surface_container",
+      align = "center", justify = "center" }, {
+      ui.glyph({ name = C.isVideo(path) and "movie" or "photo", size = 22, color = "on_surface_variant" }),
+    })
   end
   return ui.column({ key = keyPrefix .. path, gap = 4, align = "center" }, {
     preview,
@@ -234,9 +241,16 @@ end
 local function grid()
   if #items == 0 then
     if query ~= "" then
-      return ui.column({ gap = 8, align = "center", padding = 32 }, {
+      return ui.column({ gap = 10, align = "center", padding = 32 }, {
         ui.glyph({ name = "search-off", size = 40, color = "on_surface_variant" }),
         ui.label({ text = tr("panel.no_match", { query = query }), color = "on_surface_variant", textAlign = "center" }),
+        ui.button({ text = tr("panel.clear_search"), glyph = "x", variant = "outline",
+          onClick = function()
+            query = ""
+            focusSearch = true
+            applyFilter()
+            render()
+          end }),
       })
     end
     return ui.column({ gap = 12, align = "center", padding = 32 }, {
@@ -268,13 +282,17 @@ local function statusText()
   if noctalia.state.get("busy") == true then return tr("panel.switching"), "primary" end
   local mode = noctalia.state.get("mode")
   local video = noctalia.state.get("video") or ""
+  local image = noctalia.state.get("image") or ""
   if mode == "live" and video ~= "" then
     return tr("panel.status_live", { name = C.stem(video) }), "on_surface_variant"
   end
-  if video ~= "" then
+  if video ~= "" and noctalia.state.get("frozen") == true then
     return tr("panel.status_frozen", { name = C.stem(video) }), "on_surface_variant"
   end
-  return tr("panel.status_still"), "on_surface_variant"
+  if image ~= "" then
+    return tr("panel.status_still", { name = C.stem(image) }), "on_surface_variant"
+  end
+  return tr("panel.status_none"), "on_surface_variant"
 end
 
 -- Open the current tab's folder in the file manager (noctalia.openPath where the
@@ -327,7 +345,11 @@ render = function()
       end,
       onSubmit = function(_)
         -- Enter applies the first match.
-        if items[1] then sendCommand("set", items[1].path) end
+        if items[1] then
+          pendingPath = items[1].path
+          sendCommand("set", items[1].path)
+          render()
+        end
       end,
     }),
     ui.button({ glyph = "folder-open", variant = "ghost", tooltip = tr("panel.open_folder", { dir = directory() }),
@@ -344,7 +366,8 @@ render = function()
       onClick = function() noctalia.openSettings() end }),
   }
   if closeButton then
-    table.insert(header, ui.button({ glyph = "close", variant = "ghost", onClick = function() panel.close() end }))
+    table.insert(header, ui.button({ glyph = "close", variant = "ghost", tooltip = tr("panel.close"),
+      onClick = function() panel.close() end }))
   end
 
   local body = {}
@@ -376,6 +399,7 @@ end
 function onOpen(_context)
   isOpen = true
   focusSearch = true
+  pendingPath = nil
   closeButton = noctalia.getSetting("shell.show_close_buttons") ~= false
   query = ""
   -- Open on the tab matching what is on screen.
@@ -390,9 +414,18 @@ function onClose()
   thumbQueue = {} -- running thumbnail jobs finish; nothing new starts
 end
 
-for _, key in ipairs({ "mode", "video", "image", "busy", "available" }) do
-  noctalia.state.watch(key, function(_) requestRender() end)
+for _, key in ipairs({ "mode", "frozen", "video", "image", "available" }) do
+  noctalia.state.watch(key, function(value)
+    -- The clicked wallpaper became current: stop overriding the highlight.
+    if pendingPath and value == pendingPath then pendingPath = nil end
+    requestRender()
+  end)
 end
+noctalia.state.watch("busy", function(value)
+  -- The service finished: show the real current wallpaper again.
+  if value ~= true then pendingPath = nil end
+  requestRender()
+end)
 noctalia.state.watch("recent", function(_)
   if not isOpen then return end
   wantThumbs(recentPaths())

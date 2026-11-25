@@ -3,6 +3,8 @@
 Seamless live wallpapers for [Noctalia](https://github.com/noctalia-dev). Video and GIF wallpapers
 that blend into Noctalia's own wallpaper transitions: no black frames, no grey flashes, no jumps.
 
+<!-- Demo: add a short screen recording here, e.g. ![lvwall demo](docs/demo.gif) -->
+
 - **Seamless in:** Noctalia animates to the video's first frame, and the video starts paused on that
   exact frame as the animation ends.
 - **Seamless out:** switching away freezes the video and hands its exact frame to Noctalia before
@@ -12,9 +14,11 @@ that blend into Noctalia's own wallpaper transitions: no black frames, no grey f
 - **Responsive:** the transition starts ~0.1 s after a click and the new video plays ~1.7 s later
   (Noctalia's own 1.5 s animation is most of that). It decodes with VA-API without probing CUDA, so
   a sleeping NVIDIA GPU is never woken.
-- **Native picker** with search, a recently-used strip and Live/Images tabs, plus a bar button, a
-  control-center tile and IPC for keybinds.
-- **Comes back after login,** and pauses under fullscreen windows to save power.
+- **Click through freely:** a new pick takes over immediately, even mid-animation.
+- **Native picker** with search, a recently-used strip, Live/Images tabs and an open-folder button,
+  plus a bar button, a control-center tile and IPC for keybinds.
+- **Reliable:** comes back after login, restarts mpvpaper if it crashes, and pauses under
+  fullscreen windows to save power. Never touches Noctalia's settings.
 
 ## Install
 

@@ -92,6 +92,17 @@ step = 10
 advanced = true
 
 [[setting]]
+key = "handoff_ms"
+type = "int"
+label_key = "settings.handoff_ms.label"
+description_key = "settings.handoff_ms.description"
+default = 110
+min = 30
+max = 1000
+step = 10
+advanced = true
+
+[[setting]]
 key = "debug"
 type = "bool"
 label_key = "settings.debug.label"

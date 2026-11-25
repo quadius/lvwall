@@ -27,19 +27,24 @@ Open the picker from the bar button (right-click), the control-center shortcut, 
 noctalia msg panel-toggle quadius/lvwall:picker
 ```
 
-- **Search** (focused when the picker opens): filters the current tab as you type; Enter applies
-  the first match.
+- **Search** (focused when the picker opens): filters the current tab as you type (`-`, `_` and
+  `.` in file names count as spaces); Enter applies the first match.
 - **Recent**: a strip of your last used wallpapers, videos and images alike.
 - **Open folder** (beside the search): opens the current tab's folder in your file manager.
-- **Live** tab: videos and GIFs from the live wallpaper folder. Click one to switch to it.
+- **Live** tab: videos and GIFs from the live wallpaper folder, in natural order (`2` before `10`).
+  Click one to switch to it; the tile is highlighted at once.
 - **Images** tab: still images, switched with the same transitions.
 - **Freeze / Play** freezes the live wallpaper on the exact frame showing (it stops decoding, so it
   costs nothing) or plays it again.
 
-Add the bar button from Settings → Bar → add widget **lvwall** (`toggle`): click to freeze or play,
-right-click to open the picker. Add the shortcut from Settings → Control Center.
+Add the bar button from Settings → Bar → add widget **lvwall** (`toggle`): click to freeze or play
+(or to open the picker if no live wallpaper was chosen yet), right-click to open the picker. Its
+tooltip tells a frozen video apart from a still image you picked. Add the shortcut from Settings →
+Control Center.
 
-The live wallpaper comes back by itself after logging in.
+The live wallpaper comes back by itself after logging in. If mpvpaper exits unexpectedly (a GPU
+reset, suspend/resume), lvwall restarts it within about 10 seconds; after 3 crashes in 5 minutes it
+stays on the still frame and tells you.
 
 ### How the seamless switch works
 
@@ -65,13 +70,14 @@ Noctalia's own wallpaper is never hidden, so its startup animation never replays
 | `stacking` | `select` | `above` | Advanced. `above` keeps Noctalia's wallpaper under the video (seamless). `hide` hides Noctalia's wallpaper while a video plays, for compositors where the video ends up underneath; Noctalia then replays its startup animation when it is shown again. |
 | `mpv_options` | `string` | empty | Advanced. Extra space-separated mpv options, e.g. `video-zoom=0.1`. |
 | `launch_lead_ms` | `int` | `300` | Advanced. How many milliseconds before Noctalia's transition ends mpvpaper is launched (it needs about 300 ms to appear). |
+| `handoff_ms` | `int` | `110` | Advanced. How long a frozen video stays on top while Noctalia loads the next image. Raise it if you see a brief flash of the old video's first frame on a slow machine. |
 | `debug` | `bool` | `false` | Advanced. Log switch timings to Noctalia's log. |
 | `glyph` (widget) | `glyph` | `movie` | Bar button icon while a live wallpaper plays. |
 
 ## IPC
 
 ```sh
-noctalia msg plugin quadius/lvwall:service all set /path/to/video-or-image
+noctalia msg plugin quadius/lvwall:service all set /path/to/video-or-image   # absolute or ~/ path
 noctalia msg plugin quadius/lvwall:service all toggle    # freeze <-> play
 noctalia msg plugin quadius/lvwall:service all freeze
 noctalia msg plugin quadius/lvwall:service all play
@@ -86,8 +92,9 @@ Mod+W       { spawn "noctalia" "msg" "panel-toggle" "quadius/lvwall:picker"; }
 Mod+Shift+W { spawn "noctalia" "msg" "plugin" "quadius/lvwall:service" "all" "toggle"; }
 ```
 
-Changes are applied one at a time; if you pick several wallpapers quickly, only the last one is
-applied after the current switch.
+Changes are applied one at a time, and a new pick never waits behind an animation: if you click
+through several wallpapers quickly, each one starts its transition immediately and only the last
+one ends up playing.
 
 ## Notes
 

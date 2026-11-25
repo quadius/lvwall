@@ -3,12 +3,17 @@
 
 local C = require("./common.luau")
 
-local nonce = 0
+local counter = 0
+
+local function sendCommand(action)
+  counter += 1
+  -- Time-based nonce: unique across panel/widget instances and reloads.
+  noctalia.state.set("command", { action = action, nonce = tostring(noctalia.nowMs()) .. ":w" .. counter })
+end
 
 local function render()
-  local mode = noctalia.state.get("mode")
   local video = noctalia.state.get("video") or ""
-  local live = mode == "live"
+  local live = noctalia.state.get("mode") == "live"
   local glyph = noctalia.getConfig("glyph")
   if type(glyph) ~= "string" or glyph == "" then glyph = "movie" end
 
@@ -23,23 +28,29 @@ local function render()
   barWidget.setGlyphColor(live and "primary" or "on_surface_variant")
   if live then
     barWidget.setTooltip(noctalia.tr("widget.live", { name = C.stem(video) }))
-  elseif video ~= "" then
+  elseif video ~= "" and noctalia.state.get("frozen") == true then
     barWidget.setTooltip(noctalia.tr("widget.frozen", { name = C.stem(video) }))
+  elseif video ~= "" then
+    barWidget.setTooltip(noctalia.tr("widget.still_with_video", { name = C.stem(video) }))
   else
     barWidget.setTooltip(noctalia.tr("widget.still"))
   end
 end
 
 function onClick()
-  nonce += 1
-  noctalia.state.set("command", { action = "toggle", nonce = nonce })
+  -- Nothing to play yet: open the picker instead.
+  if (noctalia.state.get("video") or "") == "" then
+    noctalia.togglePanel("quadius/lvwall:picker")
+    return
+  end
+  sendCommand("toggle")
 end
 
 function onRightClick()
   noctalia.togglePanel("quadius/lvwall:picker")
 end
 
-for _, key in ipairs({ "mode", "video", "available" }) do
+for _, key in ipairs({ "mode", "frozen", "video", "available" }) do
   noctalia.state.watch(key, function(_) render() end)
 end
 render()

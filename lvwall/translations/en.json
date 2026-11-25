@@ -6,7 +6,9 @@
     "start_failed": "Could not start {file}.",
     "not_found": "File not found: {file}",
     "unsupported": "Not a supported wallpaper: {file}",
-    "no_video": "No live wallpaper chosen yet. Open the picker to choose one."
+    "no_video": "No live wallpaper chosen yet. Open the picker to choose one.",
+    "absolute_path": "Use an absolute path (starting with / or ~): {path}",
+    "crashed": "mpvpaper keeps exiting, so the live wallpaper was stopped. Pick it again to retry."
   },
   "panel": {
     "title": "Wallpapers",
@@ -19,20 +21,24 @@
     "switching": "Switching…",
     "status_live": "Playing {name}",
     "status_frozen": "Frozen on {name}",
-    "status_still": "Still image",
+    "status_still": "Still image: {name}",
     "missing": "Missing programs: {deps}",
     "empty": "Nothing here yet. Add files to {dir}, or choose another folder.",
     "choose_folder": "Choose folder",
     "recent": "Recent",
     "search": "Search wallpapers",
     "no_match": "No wallpapers match \"{query}\".",
-    "open_folder": "Open {dir}"
+    "open_folder": "Open {dir}",
+    "status_none": "No wallpaper chosen yet",
+    "clear_search": "Clear search",
+    "close": "Close"
   },
   "widget": {
     "live": "Playing {name}. Click to freeze, right-click to pick.",
     "frozen": "Frozen on {name}. Click to play, right-click to pick.",
-    "still": "Still image. Right-click to pick a wallpaper.",
-    "missing": "Live wallpapers need: {deps}"
+    "still": "Click to pick a wallpaper.",
+    "missing": "Live wallpapers need: {deps}",
+    "still_with_video": "Still image. Click to play {name}, right-click to pick."
   },
   "settings": {
     "video_directory": {
@@ -86,6 +92,10 @@
     },
     "glyph": {
       "label": "Icon"
+    },
+    "handoff_ms": {
+      "label": "Hand-off delay (ms)",
+      "description": "How long a frozen video stays on top while Noctalia loads the next image. Raise it if you see a flash of the old video's first frame."
     }
   }
 }

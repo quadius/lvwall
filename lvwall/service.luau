@@ -30,19 +30,28 @@ local SOCK = C.SOCK
 local PROC_PATTERN = "^mpvpaper .*input-ipc-server=" .. SOCK
 
 local RECENT_MAX = 12
--- How long the frozen video stays on top after Noctalia is handed the new
--- images: covers loading two screen-sized JPEGs (~25 ms each) plus a frame.
-local HANDOFF_MS = 110
 local READY_DEADLINE_MS = 6000
 local JOB_TIMEOUT_MS = 30000
+local HEALTH_INTERVAL_MS = 10000
+local RESTART_WINDOW_MS = 5 * 60 * 1000
+local RESTART_MAX = 3
 
-local st = { mode = "still", video = nil, image = nil, recent = {} }
+-- mode: "live" (video playing) | "still"; frozen: the still is a frame captured
+-- from the video (freeze), not an image the user picked.
+local st = { mode = "still", frozen = false, video = nil, image = nil, recent = {} }
 
 local available = false
 local missing = {}
 local busy = false
 local queued = nil -- { action=, path= } waiting for the current job
 local jobStartedAt = 0
+-- Bumped for every job; a callback from an older job sees a stale value and stops.
+local generation = 0
+-- Set while the current job only waits for Noctalia's animation (nothing
+-- launched yet); calling it abandons the job so a new request starts at once.
+local cancelWait = nil
+local lastHealthCheck = 0
+local restarts = {} -- nowMs() of recent watchdog restarts
 
 local function ms(t0) return math.floor(noctalia.nowMs() - t0) end
 
@@ -63,6 +72,7 @@ local function loadState()
   local decoded = noctalia.json.decode(content)
   if type(decoded) ~= "table" then return end
   st.mode = decoded.mode == "live" and "live" or "still"
+  st.frozen = decoded.frozen == true
   st.video = type(decoded.video) == "string" and decoded.video or nil
   st.image = type(decoded.image) == "string" and decoded.image or nil
   if type(decoded.recent) == "table" then
@@ -74,6 +84,7 @@ end
 
 local function publish()
   noctalia.state.set("mode", st.mode)
+  noctalia.state.set("frozen", st.frozen)
   noctalia.state.set("video", st.video or "")
   noctalia.state.set("image", st.image or "")
   noctalia.state.set("recent", st.recent)
@@ -276,9 +287,26 @@ local function freezeAndCapture(cb)
   end)
 end
 
--- Remove the frozen video once Noctalia has the new images loaded.
+-- Remove the frozen video once Noctalia has the new images loaded: two
+-- screen-sized JPEGs take ~25 ms each, plus a frame (setting, default 110 ms).
 local function handOff(cb)
-  after(HANDOFF_MS, function() killVideo(cb) end)
+  local delay = tonumber(noctalia.getConfig("handoff_ms")) or 110
+  after(delay, function() killVideo(cb) end)
+end
+
+-- Wait `delayMs` in a way a newer request can abandon. `abandon` runs instead
+-- of `fn` if the job is preempted (it must finish the job).
+local function preemptibleWait(delayMs, fn, abandon)
+  local gen = generation
+  cancelWait = function()
+    cancelWait = nil
+    abandon()
+  end
+  after(delayMs, function()
+    if gen ~= generation or cancelWait == nil then return end
+    cancelWait = nil
+    fn()
+  end)
 end
 
 -- Warm the page cache so a cold file does not stall mpv's first frame.
@@ -309,13 +337,14 @@ local function applyLive(src, done)
       debug("transition started after " .. ms(t0) .. " ms" .. (frame and " (from frozen frame)" or ""))
       local function launch()
         st.mode = "live"
+        st.frozen = false
         st.video = src
         remember(src)
         cleanupStills(frame)
         persist()
         publish()
         local wait = poster and (transitionMs() - launchLeadMs() - ms(tTransition)) or 0
-        after(wait, function()
+        preemptibleWait(wait, function()
           startVideo(src, function(ok)
             if not ok then
               st.mode = "still"
@@ -325,6 +354,15 @@ local function applyLive(src, done)
             debug("live switch done in " .. ms(t0) .. " ms")
             done()
           end)
+        end, function()
+          -- Abandoned before mpvpaper started: Noctalia shows (or is animating
+          -- to) the poster, which is the honest state to leave behind.
+          debug("live switch superseded after " .. ms(t0) .. " ms")
+          st.mode = "still"
+          st.frozen = true
+          st.image = poster or st.image
+          persist()
+          done()
         end)
       end
       if frame then handOff(launch) else killVideo(launch) end
@@ -340,6 +378,7 @@ local function applyImage(src, done)
     debug("transition started after " .. ms(t0) .. " ms")
     local function finish()
       st.mode = "still"
+      st.frozen = false
       st.image = src
       remember(src)
       cleanupStills(nil)
@@ -356,9 +395,10 @@ local function freeze(done)
   freezeAndCapture(function(frame)
     local function finish()
       st.mode = "still"
+      st.frozen = true
       if frame then
         st.image = frame
-      elseif st.video then
+      elseif st.video and noctalia.fileExists(C.posterPath(st.video)) then
         st.image = C.posterPath(st.video)
       end
       cleanupStills(frame)
@@ -403,9 +443,15 @@ local function restore(done)
         local outputs = noctalia.outputs()
         local current = outputs[1] and noctalia.wallpaperPath(outputs[1].name) or nil
         if poster and current ~= poster then noctalia.setWallpaper(poster) end
-        after(math.max(0, transitionMs() - launchLeadMs() + 200), function()
-          startVideo(src, function(_ok) done() end)
-        end)
+        preemptibleWait(math.max(0, transitionMs() - launchLeadMs() + 200), function()
+          startVideo(src, function(ok)
+            if not ok then
+              st.mode = "still"
+              persist()
+            end
+            done()
+          end)
+        end, function() done() end)
       end)
     end)
   end)
@@ -415,7 +461,15 @@ end
 
 local ACTIONS = {
   set = function(job, done)
-    local path = job.path and noctalia.expandPath(job.path) or ""
+    local raw = type(job.path) == "string" and job.path or ""
+    local first = raw:sub(1, 1)
+    if first ~= "/" and first ~= "~" then
+      -- noctalia.expandPath would resolve it inside the plugin directory.
+      noctalia.notifyError(noctalia.tr("notify.title"), noctalia.tr("notify.absolute_path", { path = raw }))
+      done()
+      return
+    end
+    local path = noctalia.expandPath(raw)
     if C.isVideo(path) then
       applyLive(path, done)
     elseif C.isImage(path) then
@@ -452,6 +506,8 @@ startJob = function(job)
     return
   end
   busy = true
+  generation += 1
+  cancelWait = nil
   jobStartedAt = noctalia.nowMs()
   local token = jobStartedAt
   noctalia.state.set("busy", true)
@@ -462,18 +518,54 @@ end
 
 local function enqueue(action, path)
   local job = { action = action, path = path }
-  if busy then
-    queued = job
-  else
+  if not busy then
     startJob(job)
+    return
+  end
+  queued = job
+  -- The current job is only waiting for an animation: drop it, run this now.
+  if cancelWait and action ~= "restore" then
+    cancelWait()
   end
 end
 
--- Watchdog: never stay "busy" forever if a callback got lost.
+-- If mpvpaper dies while live (GPU reset, suspend, OOM), bring it back; give
+-- up after RESTART_MAX crashes in RESTART_WINDOW_MS and fall back to the still.
+local function checkHealth()
+  videoRunning(function(running)
+    if running or busy or st.mode ~= "live" or not st.video then return end
+    local now = noctalia.nowMs()
+    local recent = {}
+    for _, t in ipairs(restarts) do
+      if now - t < RESTART_WINDOW_MS then table.insert(recent, t) end
+    end
+    restarts = recent
+    if #restarts >= RESTART_MAX then
+      noctalia.log("lvwall: mpvpaper keeps exiting; staying on the still image")
+      st.mode = "still"
+      st.frozen = true
+      persist()
+      publish()
+      noctalia.notifyError(noctalia.tr("notify.title"), noctalia.tr("notify.crashed"))
+      return
+    end
+    table.insert(restarts, now)
+    noctalia.log("lvwall: mpvpaper exited unexpectedly; restarting")
+    enqueue("restore", nil)
+  end)
+end
+
 function update()
-  if busy and noctalia.nowMs() - jobStartedAt > JOB_TIMEOUT_MS then
+  local now = noctalia.nowMs()
+  -- Never stay "busy" forever if a callback got lost.
+  if busy and now - jobStartedAt > JOB_TIMEOUT_MS then
     noctalia.log("lvwall: job timed out, recovering")
     finishJob()
+    return
+  end
+  if not busy and st.mode == "live" and now - lastHealthCheck > HEALTH_INTERVAL_MS then
+    lastHealthCheck = now
+    checkHealth()
   end
 end
 
