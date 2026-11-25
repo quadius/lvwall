@@ -277,6 +277,19 @@ local function statusText()
   return tr("panel.status_still"), "on_surface_variant"
 end
 
+-- Open the current tab's folder in the file manager (noctalia.openPath where the
+-- host provides it, xdg-open otherwise).
+local function openFolder()
+  local dir = directory()
+  noctalia.mkdirAll(dir)
+  if type(noctalia.openPath) == "function" then
+    noctalia.openPath(dir)
+  else
+    noctalia.runAsync({ "xdg-open", dir })
+  end
+  panel.close()
+end
+
 local function tabButton(id, glyph)
   return ui.button({ text = tr("panel.tab_" .. id), glyph = glyph, selected = tab == id,
     variant = tab == id and "primary" or "ghost",
@@ -317,6 +330,8 @@ render = function()
         if items[1] then sendCommand("set", items[1].path) end
       end,
     }),
+    ui.button({ glyph = "folder-open", variant = "ghost", tooltip = tr("panel.open_folder", { dir = directory() }),
+      onClick = openFolder }),
     ui.button({
       text = live and tr("panel.freeze") or tr("panel.play"),
       glyph = live and "player-pause" or "player-play",

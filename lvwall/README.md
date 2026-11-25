@@ -30,6 +30,7 @@ noctalia msg panel-toggle quadius/lvwall:picker
 - **Search** (focused when the picker opens): filters the current tab as you type; Enter applies
   the first match.
 - **Recent**: a strip of your last used wallpapers, videos and images alike.
+- **Open folder** (beside the search): opens the current tab's folder in your file manager.
 - **Live** tab: videos and GIFs from the live wallpaper folder. Click one to switch to it.
 - **Images** tab: still images, switched with the same transitions.
 - **Freeze / Play** freezes the live wallpaper on the exact frame showing (it stops decoding, so it
@@ -92,7 +93,8 @@ applied after the current switch.
 
 - **Processes:** `mpvpaper` (one instance, on all outputs), `mpv` for stills and thumbnails,
   `socat` for mpv IPC, plus `pgrep`/`pkill` (matching only lvwall's own mpvpaper), `sleep`, and
-  `head` (to warm the page cache before playback). Thumbnails are made at low priority (`nice`).
+  `head` (to warm the page cache before playback). Thumbnails are made at low priority (`nice`). The
+  open-folder button uses Noctalia's `openPath`, or `xdg-open` on Noctalia versions without it.
 - **Files written:** saved state in the plugin data directory; first frames, thumbnails and frozen
   frames in `$XDG_CACHE_HOME/lvwall`; mpv's socket in `$XDG_RUNTIME_DIR/lvwall`. lvwall never
   changes Noctalia's settings.

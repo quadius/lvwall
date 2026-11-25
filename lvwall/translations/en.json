@@ -25,7 +25,8 @@
     "choose_folder": "Choose folder",
     "recent": "Recent",
     "search": "Search wallpapers",
-    "no_match": "No wallpapers match \"{query}\"."
+    "no_match": "No wallpapers match \"{query}\".",
+    "open_folder": "Open {dir}"
   },
   "widget": {
     "live": "Playing {name}. Click to freeze, right-click to pick.",
