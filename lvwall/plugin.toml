@@ -1,4 +1,4 @@
-# lvwall — seamless live (video/GIF) wallpapers for Noctalia.
+# LvWall — seamless live (video/GIF) wallpapers for Noctalia.
 #
 # Noctalia keeps drawing its own wallpaper; mpvpaper plays the video above it.
 # Switches use Noctalia's own transition into the video's first frame, and the
@@ -6,7 +6,7 @@
 # grey flash. Freezing hands the exact current frame back to Noctalia.
 
 id = "quadius/lvwall"
-name = "lvwall"
+name = "LvWall"
 version = "1.0.0"
 plugin_api = 43
 author = "quadius"

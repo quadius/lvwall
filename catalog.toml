@@ -1,6 +1,6 @@
 [[plugin]]
 id = "quadius/lvwall"
-name = "lvwall"
+name = "LvWall"
 version = "1.0.0"
 author = "quadius"
 license = "MIT"

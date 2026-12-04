@@ -1,9 +1,9 @@
-# lvwall
+# LvWall
 
 Seamless live wallpapers for [Noctalia](https://github.com/noctalia-dev). Video and GIF wallpapers
 that blend into Noctalia's own wallpaper transitions: no black frames, no grey flashes, no jumps.
 
-<!-- Demo: add a short screen recording here, e.g. ![lvwall demo](docs/demo.gif) -->
+<!-- Demo: add a short screen recording here, e.g. ![LvWall demo](docs/demo.gif) -->
 
 - **Seamless in:** Noctalia animates to the video's first frame, and the video starts paused on that
   exact frame as the animation ends.
@@ -22,7 +22,7 @@ that blend into Noctalia's own wallpaper transitions: no black frames, no grey f
 
 ## Install
 
-**From the Noctalia plugin store** (once accepted): Settings → Plugins → search for **lvwall**.
+**From the Noctalia plugin store** (once accepted): Settings → Plugins → search for **LvWall**.
 
 **From this repository:**
 

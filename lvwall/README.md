@@ -1,4 +1,4 @@
-# lvwall
+# LvWall
 
 Seamless live wallpapers for Noctalia. Videos and GIFs play behind your windows, and every switch
 uses Noctalia's own wallpaper transition, with no black frame, grey flash or jump between frames.
@@ -37,13 +37,13 @@ noctalia msg panel-toggle quadius/lvwall:picker
 - **Freeze / Play** freezes the live wallpaper on the exact frame showing (it stops decoding, so it
   costs nothing) or plays it again.
 
-Add the bar button from Settings → Bar → add widget **lvwall** (`toggle`): click to freeze or play
+Add the bar button from Settings → Bar → add widget **LvWall** (`toggle`): click to freeze or play
 (or to open the picker if no live wallpaper was chosen yet), right-click to open the picker. Its
 tooltip tells a frozen video apart from a still image you picked. Add the shortcut from Settings →
 Control Center.
 
 The live wallpaper comes back by itself after logging in. If mpvpaper exits unexpectedly (a GPU
-reset, suspend/resume), lvwall restarts it within about 10 seconds; after 3 crashes in 5 minutes it
+reset, suspend/resume), LvWall restarts it within about 10 seconds; after 3 crashes in 5 minutes it
 stays on the still frame and tells you.
 
 ### How the seamless switch works
