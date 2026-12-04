@@ -28,8 +28,14 @@ that blend into Noctalia's own wallpaper transitions: no black frames, no grey f
 
 ```sh
 noctalia msg plugins source add lvwall git https://github.com/quadius/lvwall
+noctalia msg plugins update lvwall
+# Noctalia downloads the source in the background; wait until LvWall is listed, then enable it.
+until noctalia msg plugins list | grep -q quadius/lvwall; do sleep 2; done
 noctalia msg plugins enable quadius/lvwall
 ```
+
+Or, after adding the source, open Settings → Plugins (that refreshes every source) and enable
+**LvWall** there.
 
 Requirements: `mpvpaper`, `mpv` and `socat` on `PATH`.
 
